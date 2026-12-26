@@ -1,0 +1,6 @@
+# Glazed copper: warm base colour, quite smooth and very metallic.
+newmtl GlazedCopper
+Kd 0.82 0.36 0.22
+Ke 0.02 0.01 0.005
+Pr 0.28
+Pm 0.85

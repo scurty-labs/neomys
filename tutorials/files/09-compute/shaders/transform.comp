@@ -1,0 +1,30 @@
+#version 450
+
+// Each workgroup runs 8 invocations. The CPU dispatches ceil(count / 8) groups.
+layout(local_size_x = 8) in;
+
+// Binding 0: the input array. `readonly` promises that this shader never writes it.
+layout(set = 0, binding = 0) readonly buffer Input {
+    uint values[];
+} input_data;
+
+// Binding 1: the output array. A read-write storage buffer can be written here.
+layout(set = 0, binding = 1) buffer Output {
+    uint values[];
+} output_data;
+
+// Push constants: a small block passed with every dispatch.
+// count = number of elements, bias = constant added to every result.
+layout(push_constant) uniform Push {
+    uint count;
+    uint bias;
+} pc;
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    // The last group can contain more invocations than elements. Stop at the count.
+    if (i >= pc.count) {
+        return;
+    }
+    output_data.values[i] = input_data.values[i] * 3u + pc.bias + i;
+}

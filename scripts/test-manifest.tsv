@@ -1,0 +1,153 @@
+# Neomys test manifest.
+# Every file under tests/ and examples/ must appear once.
+# kind    lane     name                  note
+test	headless	smoke
+test	headless	cap_growth
+test	headless	device_memory
+test	display	surface_swapchain
+test	display	present_clear
+test	display	batch_quads
+test	headless	pixels
+test	headless	alpha
+test	headless	blend
+test	headless	sprite_material
+test	headless	sprite_material_params
+test	headless	billboard_batch
+test	headless	atlas
+test	headless	asset_manager
+test	headless	asset_pipeline
+test	headless	post_chain
+test	headless	font_atlas
+test	headless	image_decode
+test	headless	fracture
+test	headless	obj
+test	headless	gltf
+test	headless	gltf_assets
+test	headless	clip
+test	headless	meshopt
+test	headless	ship_gltf
+test	headless	ktx2
+test	headless	nature_assets
+test	headless	lighting
+test	headless	lights_past_96
+test	headless	shadow_atlas
+test	headless	shadow_masked
+test	headless	shadow_wind
+test	headless	lit_spot_shadow
+test	headless	colored_lights
+test	headless	glow_sdf
+test	headless	ssao
+test	headless	errors
+test	headless	renderer_features
+test	display	renderer_features_window
+test	display	capture
+test	headless	capture_gate
+test	headless	golden
+test	headless	cull
+test	headless	visual
+test	headless	soak
+test	headless	upload_batch
+test	headless	staging
+test	headless	pipeline_cache
+test	headless	thread_contract
+test	headless	gpu_pass_timing
+test	display	gpu_pass_window
+test	headless	frame_budget
+test	headless	device_loss
+test	headless	graph_images
+test	headless	memory_policy
+test	headless	memory_trim
+test	headless	frame_memory
+test	headless	custom_reflection
+test	headless	lifecycle_fuzz
+test	headless	dynamic_rendering
+test	headless	async_upload
+test	headless	async_streaming
+test	headless	diagnostics
+test	headless	metrics
+test	headless	render_graph
+test	headless	texture_formats
+test	headless	material_abi
+test	headless	material_shader
+test	headless	pbr
+test	headless	pbr_maps
+test	headless	pbr_blend_sort
+test	headless	pbr_environment
+test	headless	pbr_perf
+test	headless	pbr_pipeline_cache
+test	headless	pbr_instanced
+test	headless	pbr_instanced_blend
+test	headless	compute_generic
+test	headless	gi_core
+test	headless	gi_pbr
+test	headless	custom_instanced
+test	headless	stream_buffer
+test	display	sdl_multi_window
+test	display	render_options
+test	display	frame_growth
+test	display	pbr_growth
+test	headless	target_growth
+test	headless	state_mix
+test	headless	sprite_batches
+test	display	ssao_window
+test	display	ssao_ibl
+test	display	ssao_moving
+test	display	ssao_hdr_tonemap
+test	display	custom_window
+test	display	pbr_window
+test	display	pbr_ldr_window
+test	display	pbr_one_slot
+test	display	sprite_window
+test	display	blend_window
+test	display	target_window_timing
+test	display	views
+test	display	frame_batch
+test	display	fps_headroom
+test	display	shared_device
+test	headless	null_backend
+test	headless	headless_device
+test	display	device_frame
+example	run	render_to_texture
+example	run	split_view
+example	run	text
+example	run	font_quality
+example	run	picking
+example	run	textured_cubes
+example	run	instanced_cubes
+example	run	lit_cubes
+example	run	transparent_cubes
+example	run	shadow_cubes
+example	run	dynamic_shadows
+example	run	colored_lights
+example	run	tree_shadows
+example	run	compute_particles
+example	run	graph_particles
+example	run	custom_shader
+example	run	mandelbrot
+example	run	blackhole
+example	run	diagnostics_hud
+example	run	gi_room
+example	run	streaming_assets
+example	run	indirect_cubes
+example	run	sprite_instances
+example	run	gpu_culled_cubes
+example	run	model_viewer
+example	run	screenshot
+example	run	sdl_clear
+example	run	triangle
+example	run	quad_batch
+example	run	rotating_cubes
+example	run	clear
+test	exclude	candela_falloff	not in default suite
+test	exclude	gpu_scene_timing	not in default suite
+test	exclude	ssao_hdr	not in default suite
+test	headless	tiles
+example	exclude	enumerate	headless device listing
+example	exclude	instancing_bench	benchmark
+example	exclude	lighting	focused test covers it
+example	exclude	main	nature-scene entry point
+example	exclude	msaa_scene	focused test covers it
+example	exclude	offscreen_bench	benchmark
+example	exclude	perf_audit	benchmark
+example	exclude	ship	asset showcase
+example	exclude	ssao	focused test covers it

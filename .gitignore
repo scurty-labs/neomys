@@ -1,0 +1,3 @@
+.doccheck/
+__pycache__/
+*.pyc

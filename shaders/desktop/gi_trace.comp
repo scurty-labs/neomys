@@ -1,0 +1,192 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "gi_common.glsl"
+
+// One invocation per probe ray: 64 fixed rays per probe, matching the 8x8 octahedral map.
+// A ray that hits a triangle evaluates one diffuse bounce from the direct lights, with a
+// shadow ray per light, plus the triangle's emission. Rays that miss store zero radiance.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Five vec4 records per triangle: a, b, c, diffuse albedo, emission.
+layout(std430, set = 0, binding = 0) readonly buffer Triangles {
+    vec4 data[];
+} triangles;
+
+// Two vec4 records per BVH node: (min.xyz, left), (max.xyz, right).
+// left < 0 marks a leaf with first triangle = -left - 1 and triangle count in right;
+// otherwise left and right are child node indices.
+layout(std430, set = 0, binding = 1) readonly buffer Nodes {
+    vec4 data[];
+} nodes;
+
+// Per probe ray: rgb = incoming radiance at the probe, a = hit distance (max distance on miss).
+layout(std430, set = 0, binding = 2) writeonly buffer Rays {
+    vec4 data[];
+} rays;
+
+const float GI_BIAS = 0.001;
+const int GI_STACK_SIZE = 64;
+
+struct Hit {
+    bool hit;
+    float t;
+    vec3 normal;
+    vec3 albedo;
+    vec3 emission;
+};
+
+bool slab_hit(vec3 origin, vec3 inv_dir, vec3 mn, vec3 mx, float tmax) {
+    vec3 t0 = (mn - origin) * inv_dir;
+    vec3 t1 = (mx - origin) * inv_dir;
+    vec3 lo = min(t0, t1);
+    vec3 hi = max(t0, t1);
+    float tmin = max(max(max(lo.x, lo.y), lo.z), 0.0);
+    float tfar = min(min(min(hi.x, hi.y), hi.z), tmax);
+    return tfar >= tmin;
+}
+
+// Closest hit against the BVH. Triangles are two-sided: the hit normal faces the ray origin.
+Hit trace_closest(vec3 origin, vec3 dir, float tmax) {
+    Hit result = Hit(false, tmax, vec3(0.0), vec3(0.0), vec3(0.0));
+    // Keep the sign of near-zero components: replacing every small component with +1e-7 would
+    // reverse the slab test for rays that almost line up with a negative axis.
+    vec3 safe = dir;
+    if (abs(safe.x) < 1e-7) {
+        safe.x = safe.x < 0.0 ? -1e-7 : 1e-7;
+    }
+    if (abs(safe.y) < 1e-7) {
+        safe.y = safe.y < 0.0 ? -1e-7 : 1e-7;
+    }
+    if (abs(safe.z) < 1e-7) {
+        safe.z = safe.z < 0.0 ? -1e-7 : 1e-7;
+    }
+    vec3 inv_dir = 1.0 / safe;
+    float closest = tmax;
+    int stack[GI_STACK_SIZE];
+    int sp = 0;
+    stack[sp++] = 0;
+    while (sp > 0) {
+        int node = stack[--sp];
+        vec4 b0 = nodes.data[node * 2];
+        vec4 b1 = nodes.data[node * 2 + 1];
+        if (!slab_hit(origin, inv_dir, b0.xyz, b1.xyz, closest)) {
+            continue;
+        }
+        int left = int(b0.w);
+        if (left < 0) {
+            int first = -left - 1;
+            int count = int(b1.w);
+            for (int i = 0; i < count; i++) {
+                int tri = first + i;
+                vec4 d0 = triangles.data[tri * 5];
+                vec4 d1 = triangles.data[tri * 5 + 1];
+                vec4 d2 = triangles.data[tri * 5 + 2];
+                vec3 e1 = d1.xyz - d0.xyz;
+                vec3 e2 = d2.xyz - d0.xyz;
+                vec3 p = cross(dir, e2);
+                float det = dot(e1, p);
+                if (abs(det) < 1e-9) {
+                    continue;
+                }
+                float inv = 1.0 / det;
+                vec3 tv = origin - d0.xyz;
+                float u = dot(tv, p) * inv;
+                if (u < 0.0 || u > 1.0) {
+                    continue;
+                }
+                vec3 q = cross(tv, e1);
+                float v = dot(dir, q) * inv;
+                if (v < 0.0 || u + v > 1.0) {
+                    continue;
+                }
+                float t = dot(e2, q) * inv;
+                if (t <= GI_BIAS || t >= closest) {
+                    continue;
+                }
+                closest = t;
+                vec3 n = normalize(cross(e1, e2));
+                if (dot(n, dir) > 0.0) {
+                    n = -n;
+                }
+                result.hit = true;
+                result.t = t;
+                result.normal = n;
+                result.albedo = triangles.data[tri * 5 + 3].xyz;
+                result.emission = triangles.data[tri * 5 + 4].xyz;
+            }
+        } else {
+            int right = int(b1.w);
+            // The BVH is built by median split, so 64 slots cover far more triangles than one
+            // volume is expected to hold. Ignore an impossible overflow instead of writing.
+            if (sp + 2 <= GI_STACK_SIZE) {
+                stack[sp++] = right;
+                stack[sp++] = left;
+            }
+        }
+    }
+    return result;
+}
+
+void main() {
+    uint local = gl_GlobalInvocationID.x;
+    uint probe_local = local / GI_MAP_TEXELS;
+    uint ray_index = local % GI_MAP_TEXELS;
+    if (probe_local >= gi.params.y) {
+        return;
+    }
+    uint probe = gi.params.x + probe_local;
+    vec3 origin = gi_probe_position(probe);
+    vec3 dir = gi_texel_dir(ray_index);
+    float max_distance = gi.grid_min.w;
+    Hit hit = trace_closest(origin, dir, max_distance);
+    vec4 result = vec4(0.0, 0.0, 0.0, max_distance);
+    if (hit.hit) {
+        vec3 hit_pos = origin + dir * hit.t;
+        vec3 outgoing = hit.emission;
+        uint light_count = gi.params.z;
+        uint physical_flags = gi.params.w;
+        for (uint i = 0; i < light_count; i++) {
+            vec4 pos_range = gi.light_pos_range[i];
+            vec4 color_intensity = gi.light_color_intensity[i];
+            bool directional = pos_range.w <= 0.0;
+            vec3 toward_light;
+            float attenuation = 1.0;
+            float shadow_tmax = max_distance;
+            if (directional) {
+                toward_light = normalize(-pos_range.xyz);
+            } else {
+                vec3 delta = pos_range.xyz - hit_pos;
+                float distance = length(delta);
+                if (distance < 0.0001) {
+                    continue;
+                }
+                toward_light = delta / distance;
+                float range_attenuation = clamp(1.0 - distance / max(pos_range.w, 0.0001),
+                    0.0, 1.0);
+                if ((physical_flags & (1u << i)) != 0u) {
+                    float window = clamp(1.0 - pow(distance / max(pos_range.w, 0.0001), 4.0),
+                        0.0, 1.0);
+                    attenuation = window * window / (distance * distance + 0.0001);
+                } else {
+                    attenuation = range_attenuation * range_attenuation
+                        / (1.0 + 0.09 * distance + 0.032 * distance * distance);
+                }
+                shadow_tmax = max(distance - GI_BIAS, 0.0);
+            }
+            float ndotl = max(dot(hit.normal, toward_light), 0.0);
+            if (ndotl <= 0.0 || attenuation <= 0.0) {
+                continue;
+            }
+            vec3 shadow_origin = hit_pos + hit.normal * GI_BIAS;
+            Hit occluder = trace_closest(shadow_origin, toward_light, shadow_tmax);
+            if (occluder.hit) {
+                continue;
+            }
+            outgoing += hit.albedo / GI_PI * color_intensity.rgb * color_intensity.w
+                * attenuation * ndotl;
+        }
+        result = vec4(outgoing, hit.t);
+    }
+    rays.data[probe * GI_MAP_TEXELS + ray_index] = result;
+}

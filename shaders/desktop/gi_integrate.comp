@@ -1,0 +1,56 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+#include "gi_common.glsl"
+
+// One invocation per probe map texel. It turns the probe's 64 incoming radiance samples into
+// directional irradiance for the texel's normal, using a cosine-weighted sum over the fixed
+// ray directions. Texel 0 of each probe also writes the mean hit distance and its variance.
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// Per probe ray from gi_trace.comp: rgb = incoming radiance, a = hit distance.
+layout(std430, set = 0, binding = 0) readonly buffer Rays {
+    vec4 data[];
+} rays;
+
+// Per probe, 64 vec4 texels: xyz = irradiance, w = 1 when the probe was evaluated.
+layout(std430, set = 0, binding = 1) writeonly buffer ProbeMaps {
+    vec4 data[];
+} probe_maps;
+
+// Per probe: x = mean hit distance, y = distance variance, z/w = reserved.
+layout(std430, set = 0, binding = 2) writeonly buffer ProbeMeta {
+    vec4 data[];
+} probe_meta;
+
+void main() {
+    uint local = gl_GlobalInvocationID.x;
+    uint probe_local = local / GI_MAP_TEXELS;
+    uint texel = local % GI_MAP_TEXELS;
+    if (probe_local >= gi.params.y) {
+        return;
+    }
+    uint probe = gi.params.x + probe_local;
+    uint base = probe * GI_MAP_TEXELS;
+    vec3 normal = gi_texel_dir(texel);
+    vec3 irradiance = vec3(0.0);
+    for (uint j = 0; j < GI_MAP_TEXELS; j++) {
+        vec4 sample_ray = rays.data[base + j];
+        float cosine = max(dot(normal, gi_texel_dir(j)), 0.0);
+        irradiance += sample_ray.rgb * cosine * GI_TEXEL_SOLID_ANGLE[j];
+    }
+    probe_maps.data[base + texel] = vec4(irradiance, 1.0);
+    if (texel == 0u) {
+        float distance_sum = 0.0;
+        float distance_sq_sum = 0.0;
+        for (uint j = 0; j < GI_MAP_TEXELS; j++) {
+            float distance = rays.data[base + j].a;
+            distance_sum += distance;
+            distance_sq_sum += distance * distance;
+        }
+        float count = float(GI_MAP_TEXELS);
+        float mean = distance_sum / count;
+        float variance = max(distance_sq_sum / count - mean * mean, 0.0);
+        probe_meta.data[probe] = vec4(mean, variance, 0.0, 0.0);
+    }
+}

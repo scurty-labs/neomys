@@ -1,0 +1,40 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+struct Instance {
+    vec4 row0;
+    vec4 row1;
+    vec4 row2;
+    vec4 row3;
+    vec4 tint;
+};
+
+layout(set = 0, binding = 0) buffer Instances {
+    Instance instances[];
+} data;
+
+layout(push_constant) uniform Push {
+    float time;
+    uint count;
+} pc;
+
+// Reads the seed pass's transforms and advances their translation in place. Keeping the update
+// separate from the seed pass gives the render graph a real read-after-write dependency on the
+// particle buffer.
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) {
+        return;
+    }
+    float fi = float(i);
+    vec4 translation = data.instances[i].row3;
+    translation.x += sin(pc.time * 1.7 + fi * 0.31) * 0.0018;
+    translation.y += cos(pc.time * 1.3 + fi * 0.19) * 0.0012;
+    translation.z += cos(pc.time * 1.1 + fi * 0.23) * 0.0018;
+    data.instances[i].row3 = translation;
+
+    vec4 tint = data.instances[i].tint;
+    tint.g = clamp(tint.g + sin(pc.time * 2.0 + fi * 0.11) * 0.01, 0.0, 1.0);
+    data.instances[i].tint = tint;
+}

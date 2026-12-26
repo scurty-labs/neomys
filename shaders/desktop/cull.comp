@@ -1,0 +1,77 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+// One Instance is four transform rows plus a tint, 80 bytes, which is exactly neomys.Instance.
+// Declaring the struct keeps the std430 array stride at 80 instead of the 64 a bare mat4[] would use.
+struct Instance {
+    mat4 rows;
+    vec4 tint;
+};
+
+layout(binding = 0) readonly buffer Instances {
+    Instance instances[];
+} data;
+
+layout(binding = 1) writeonly buffer Commands {
+    uint data[];
+} commands;
+
+layout(binding = 2) buffer VisibleCount {
+    uint value;
+} visible_count;
+
+layout(push_constant) uniform Push {
+    mat4 view_projection;
+    uint count;
+    uint index_count;
+    float radius;
+    float pad0;
+} pc;
+
+// The CPU matrix is row-major, so each GLSL column is one CPU row. Select that row rather than
+// transposing the matrix a second time.
+vec4 row(mat4 m, int i) {
+    return m[i];
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) {
+        return;
+    }
+
+    mat4 model = data.instances[i].rows;
+    // The CPU's row-major translation is in each GLSL column's .w slot.
+    vec3 center = vec3(model[0][3], model[1][3], model[2][3]);
+    // The mesh's own bounding radius, scaled by the instance's largest axis scale.
+    float radius = pc.radius * max(length(model[0].xyz), max(length(model[1].xyz), length(model[2].xyz)));
+
+    // Six homogeneous clip planes. Testing the object's bounding sphere avoids popping large
+    // instances whose centre is just outside the frustum.
+    vec4 p0 = row(pc.view_projection, 0);
+    vec4 p1 = row(pc.view_projection, 1);
+    vec4 p2 = row(pc.view_projection, 2);
+    vec4 p3 = row(pc.view_projection, 3);
+    vec4 planes[6] = vec4[6](p3 + p0, p3 - p0, p3 + p1, p3 - p1, p2, p3 - p2);
+    bool visible = true;
+    for (int plane = 0; plane < 6; ++plane) {
+        vec4 n = planes[plane];
+        float distance = dot(n.xyz, center) + n.w;
+        if (distance < -radius * length(n.xyz)) {
+            visible = false;
+            break;
+        }
+    }
+    if (!visible) {
+        return;
+    }
+
+    uint slot = atomicAdd(visible_count.value, 1u);
+    uint base = slot * 5;
+    commands.data[base + 0] = pc.index_count;     // indexCount
+    commands.data[base + 1] = 1;                  // instanceCount
+    commands.data[base + 2] = 0;                  // firstIndex
+    commands.data[base + 3] = 0;                  // vertexOffset
+    commands.data[base + 4] = i;                  // firstInstance
+}

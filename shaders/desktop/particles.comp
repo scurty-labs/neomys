@@ -1,0 +1,55 @@
+#version 450
+
+layout(local_size_x = 64) in;
+
+struct Instance {
+    vec4 row0;
+    vec4 row1;
+    vec4 row2;
+    vec4 row3;
+    vec4 tint;
+};
+
+layout(set = 0, binding = 0) buffer Instances {
+    Instance instances[];
+} data;
+
+layout(push_constant) uniform Push {
+    float time;
+    uint count;
+} pc;
+
+mat4 rotation_y(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return mat4(vec4(c, 0, -s, 0), vec4(0, 1, 0, 0), vec4(s, 0, c, 0), vec4(0, 0, 0, 1));
+}
+
+mat4 rotation_x(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return mat4(vec4(1, 0, 0, 0), vec4(0, c, s, 0), vec4(0, -s, c, 0), vec4(0, 0, 0, 1));
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= pc.count) {
+        return;
+    }
+    float fi = float(i);
+    float angle = fi * 2.399963 + pc.time;
+    float radius = 1.4 + 0.7 * sin(fi * 0.37 + pc.time * 0.7);
+    float height = sin(fi * 0.73 + pc.time) * 1.1;
+    float size = 0.09 + 0.05 * fract(fi * 0.137);
+    vec3 position = vec3(cos(angle) * radius, height, sin(angle) * radius);
+    mat4 model = mat4(vec4(size, 0, 0, 0), vec4(0, size, 0, 0), vec4(0, 0, size, 0),
+        vec4(position, 1.0));
+    model = rotation_y(angle * 1.7 + pc.time) * rotation_x(angle * 2.1) * model;
+    mat4 rows = transpose(model);
+    data.instances[i].row0 = rows[0];
+    data.instances[i].row1 = rows[1];
+    data.instances[i].row2 = rows[2];
+    data.instances[i].row3 = rows[3];
+    data.instances[i].tint = vec4(0.4 + 0.6 * fract(fi * 0.11), 0.4 + 0.6 * fract(fi * 0.17),
+        0.4 + 0.6 * fract(fi * 0.23), 1.0);
+}
